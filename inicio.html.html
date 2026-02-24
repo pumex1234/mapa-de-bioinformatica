@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mapa Conceptual: Bioinformática Interactiva</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: #0a0e27;
+      color: #fff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    .container {
+      width: 100%;
+      height: 100vh;
+      position: relative;
+    }
+
+    h1 {
+      position: absolute;
+      top: 30px;
+      left: 30px;
+      font-size: 1.8em;
+      color: #fff;
+      z-index: 10;
+      background: rgba(10, 14, 39, 0.7);
+      padding: 10px 25px;
+      border-radius: 12px;
+      border-left: 5px solid #D946EF;
+      pointer-events: none;
+    }
+
+    #networkDiagram {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Consola Única y Premium al centro-inferior */
+    #unifiedConsole {
+      position: fixed;
+      bottom: 40px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1001;
+      width: 450px;
+      background: rgba(15, 20, 37, 0.98);
+      border: 2px solid #D946EF;
+      border-radius: 40px;
+      padding: 5px 25px;
+      box-shadow: 0 0 40px rgba(217, 70, 239, 0.4);
+      display: flex;
+      align-items: center;
+      transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+
+    #unifiedConsole:focus-within {
+      width: 520px;
+      box-shadow: 0 0 50px rgba(217, 70, 239, 0.7);
+      border-color: #00BCD4;
+    }
+
+    #searchInput {
+      background: transparent;
+      border: none;
+      color: #fff;
+      padding: 12px;
+      width: 100%;
+      outline: none;
+      font-size: 16px;
+      font-weight: 500;
+    }
+
+    #searchInput::placeholder {
+      color: rgba(255, 255, 255, 0.4);
+    }
+
+    #searchResults {
+      position: absolute;
+      bottom: 100%;
+      left: 20px;
+      right: 20px;
+      margin-bottom: 20px;
+      background: rgba(26, 31, 58, 0.99);
+      border: 1px solid #D946EF;
+      border-radius: 20px;
+      max-height: 400px;
+      overflow-y: auto;
+      z-index: 1000;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.9);
+      display: none;
+    }
+
+    #searchResults.active {
+      display: block;
+    }
+
+    .result-item {
+      padding: 15px 25px;
+      cursor: pointer;
+      border-bottom: 1px solid rgba(217, 70, 239, 0.1);
+      transition: all 0.2s;
+      font-size: 14px;
+    }
+
+    .result-item:last-child {
+      border-bottom: none;
+    }
+
+    .result-item:hover {
+      background: rgba(217, 70, 239, 0.2);
+      padding-left: 35px;
+      color: #00BCD4;
+    }
+
+    /* Panel de Información Flotante más compacto y transparente */
+    .info-panel {
+      position: absolute;
+      background: rgba(15, 20, 37, 0.85);
+      /* Más transparente para ver los verbos */
+      border: 2px solid #D946EF;
+      border-radius: 12px;
+      padding: 15px;
+      width: 200px;
+      /* Más estrecho */
+      color: #fff;
+      display: none;
+      z-index: 1000;
+      box-shadow: 0 0 25px rgba(217, 70, 239, 0.4);
+      pointer-events: auto;
+      transition: all 0.3s ease;
+      backdrop-filter: blur(5px);
+      /* Efecto glassmorphism */
+    }
+
+    .info-panel.active {
+      display: block;
+    }
+
+    .info-panel::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: 20px;
+      border-width: 12px;
+      border-style: solid;
+      border-color: #D946EF transparent transparent transparent;
+    }
+
+    .info-title {
+      font-size: 15px;
+      font-weight: bold;
+      color: #D946EF;
+      margin-bottom: 10px;
+      border-bottom: 1px solid rgba(217, 70, 239, 0.3);
+      padding-bottom: 6px;
+    }
+
+    .info-content {
+      font-size: 13px;
+      line-height: 1.6;
+      color: #eee;
+    }
+
+    .close-info {
+      float: right;
+      cursor: pointer;
+      color: #aaa;
+      font-size: 18px;
+    }
+
+    .close-info:hover {
+      color: #fff;
+    }
+
+    /* Elementos del Grafo */
+    .link {
+      stroke: #444;
+      stroke-opacity: 0.4;
+      stroke-width: 2px;
+    }
+
+    .link.highlighted {
+      stroke: #00BCD4 !important;
+      stroke-width: 4px !important;
+      stroke-opacity: 0.9 !important;
+    }
+
+    .link-label {
+      font-size: 10px;
+      fill: #FF9800;
+      font-weight: bold;
+      text-anchor: middle;
+      text-shadow: 0 0 3px #000;
+    }
+
+    @keyframes blinkArrow {
+
+      0%,
+      100% {
+        stroke: #00BCD4;
+        stroke-width: 4px;
+        opacity: 1;
+        filter: drop-shadow(0 0 5px #00BCD4);
+      }
+
+      50% {
+        stroke: #fff;
+        stroke-width: 6px;
+        opacity: 0.7;
+        filter: drop-shadow(0 0 15px #CCFAFF);
+      }
+    }
+
+    .link.blink-arrow {
+      animation: blinkArrow 1s infinite ease-in-out;
+      stroke-opacity: 1 !important;
+    }
+
+    .node circle {
+      cursor: pointer;
+      stroke: #fff;
+      stroke-width: 2px;
+      transition: all 0.3s;
+    }
+
+    .node.active-step circle {
+      stroke: #00BCD4;
+      stroke-width: 6px;
+      filter: drop-shadow(0 0 20px #00BCD4);
+    }
+
+    .node text {
+      pointer-events: none;
+      text-anchor: middle;
+      dominant-baseline: middle;
+      fill: #fff;
+    }
+
+    .node-name {
+      font-size: 11px;
+      font-weight: bold;
+      text-shadow: 0 0 4px #000;
+      fill: #fff;
+    }
+
+    .node-concept {
+      font-size: 8px;
+      font-weight: 500;
+      fill: rgba(255, 255, 255, 0.7);
+      text-shadow: 0 0 2px #000;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <h1>🧬 Mapa Bioinformática</h1>
+
+    <div id="networkDiagram"></div>
+
+    <div id="unifiedConsole">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#D946EF" stroke-width="2.5"
+        stroke-linecap="round" stroke-linejoin="round" style="margin-right: 15px;">
+        <circle cx="11" cy="11" r="8"></circle>
+        <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+      </svg>
+      <input type="text" id="searchInput" placeholder="Busca por número o concepto...">
+      <div id="searchResults"></div>
+    </div>
+
+    <div class="info-panel" id="infoPanel" onclick="event.stopPropagation()">
+      <span class="close-info" onclick="closeInfo()">✕</span>
+      <div class="info-title" id="infoTitle"></div>
+      <div class="info-content" id="infoContent"></div>
+    </div>
+  </div>
+
+  <script>
+    const data = {
+      nodes: [
+        { id: "bioinformatica", name: "1. BIOINFORMÁTICA", type: "central", color: "#9C27B0", concept: "Uso de herramientas computacionales para analizar datos biológicos." },
+        { id: "ncbi", name: "2. NCBI-Entrez", type: "tool", color: "#9C27B0", concept: "Buscador integrado de bases de datos biomédicas y genómicas." },
+        { id: "bases", name: "3. Bases de Datos", type: "concept", color: "#9C27B0", concept: "Repositorios organizados de información y secuencias biológicas." },
+        { id: "genbank", name: "4. GenBank", type: "format", color: "#9C27B0", concept: "Almacén público de secuencias de ADN detalladamente anotadas." },
+        { id: "fasta", name: "5. FASTA", type: "format", color: "#9C27B0", concept: "Formato simple de texto para representar secuencias de ADN o proteínas." },
+        { id: "genes", name: "6. GENES", type: "concept", color: "#D946EF", concept: "Segmentos de ADN que contienen instrucciones para crear proteínas." },
+        { id: "procariotas", name: "7. Procariotas", type: "organism", color: "#4CAF50", concept: "Organismos sin núcleo con genomas compactos y sin intrones." },
+        { id: "eucariotas", name: "8. Eucariotas", type: "organism", color: "#4CAF50", concept: "Organismos con núcleo y genomas complejos con intrones y exones." },
+        { id: "orf", name: "9. ORF", type: "element", color: "#4CAF50", concept: "Segmento de ADN con potencial para ser traducido a proteína." },
+        { id: "intrones", name: "10. Intrones", type: "element", color: "#4CAF50", concept: "Regiones no codificantes del gen que se eliminan tras la transcripción." },
+        { id: "exones", name: "11. Exones", type: "element", color: "#4CAF50", concept: "Partes del gen que se conservan y codifican la proteína final." },
+        { id: "variaciones", name: "12. Variaciones Genéticas", type: "concept", color: "#EC4899", concept: "Diferencias en la secuencia de ADN entre individuos de una especie." },
+        { id: "snps", name: "13. SNPs", type: "variation", color: "#EC4899", concept: "Cambios de un solo nucleótido que son marcadores genéticos comunes." },
+        { id: "dbsnp", name: "14. dbSNP", type: "database", color: "#EC4899", concept: "Repositorio público de variaciones genéticas de corto alcance." },
+        { id: "analisis", name: "15. ANÁLISIS DE SECUENCIAS", type: "central", color: "#F97316", concept: "Métodos para comprender la función y formación de moléculas biológicas." },
+        { id: "secuenciacion", name: "16. Secuenciación", type: "process", color: "#F97316", concept: "Tecnología para leer el orden exacto de nucleótidos en el ADN." },
+        { id: "alineamiento", name: "17. Alineamiento", type: "process", color: "#F97316", concept: "Comparación de secuencias para hallar similitudes y parentesco evolutivo." },
+        { id: "global", name: "18. Global", type: "type", color: "#F97316", concept: "Comparación que cubre la longitud completa de dos secuencias." },
+        { id: "local", name: "19. Local", type: "type", color: "#F97316", concept: "Búsqueda de regiones cortas de alta similitud entre secuencias." },
+        { id: "blast", name: "20. BLAST", type: "tool", color: "#F97316", concept: "Algoritmo rápido para buscar secuencias similares en grandes bases de datos." },
+        { id: "clustal", name: "21. Clustal Omega", type: "tool", color: "#F97316", concept: "Herramienta estándar para alinear múltiples secuencias simultáneamente." },
+        { id: "anotacion", name: "22. ANOTACIÓN", type: "concept", color: "#D946EF", concept: "Proceso de identificar elementos funcionales dentro de un genoma." },
+        { id: "anotacion_est", name: "23. Anotación Estructural", type: "type", color: "#D946EF", concept: "Identificación física de genes, exones y elementos regulatorios." },
+        { id: "anotacion_func", name: "24. Anotación Funcional", type: "type", color: "#D946EF", concept: "Asignación de procesos y funciones biológicas a los elementos del ADN." },
+        { id: "puntuacion", name: "25. Sistema de Puntuación", type: "concept", color: "#0891B2", concept: "Métodos matemáticos para evaluar la calidad de los alineamientos." },
+        { id: "pam", name: "26. Matrices PAM", type: "matrix", color: "#0891B2", concept: "Matrices de sustitución basadas en cambios evolutivos aceptados." },
+        { id: "blosum", name: "27. Matrices BLOSUM", type: "matrix", color: "#0891B2", concept: "Matrices de sustitución basadas en bloques de secuencias conservadas." },
+        { id: "visualizacion", name: "28. Visualización", type: "concept", color: "#06B6D4", concept: "Representación gráfica de datos genómicos complejos para su análisis." },
+        { id: "navegadores", name: "29. Navegadores Genómicos", type: "tool", color: "#06B6D4", concept: "Herramientas interactivas para explorar el genoma gráficamente." },
+        { id: "pipeline", name: "30. Pipelines", type: "process", color: "#06B6D4", concept: "Flujos de trabajo automatizados que integran múltiples análisis bioinformáticos." }
+      ],
+      links: [
+        { source: "bioinformatica", target: "ncbi", verb: "utiliza" },
+        { source: "ncbi", target: "bases", verb: "consulta" },
+        { source: "bases", target: "genbank", verb: "recupera" },
+        { source: "genbank", target: "fasta", verb: "usa formato" },
+        { source: "fasta", target: "analisis", verb: "entrada" },
+        { source: "bioinformatica", target: "secuenciacion", verb: "inicia con" },
+        { source: "secuenciacion", target: "variaciones", verb: "descubre" },
+        { source: "variaciones", target: "snps", verb: "incluyen" },
+        { id: "l1", source: "snps", target: "dbsnp", verb: "registra en" },
+        { source: "secuenciacion", target: "genes", verb: "identifica" },
+        { source: "genes", target: "procariotas", verb: "en" },
+        { source: "genes", target: "eucariotas", verb: "en" },
+        { source: "procariotas", target: "orf", verb: "busca" },
+        { source: "eucariotas", target: "intrones", verb: "contienen" },
+        { source: "eucariotas", target: "exones", verb: "contienen" },
+        { source: "bioinformatica", target: "analisis", verb: "realiza" },
+        { source: "analisis", target: "alineamiento", verb: "requiere" },
+        { source: "alineamiento", target: "global", verb: "tipo" },
+        { source: "alineamiento", target: "local", verb: "tipo" },
+        { source: "local", target: "blast", verb: "algoritmo" },
+        { source: "alineamiento", target: "clustal", verb: "alineamiento múltiple" },
+        { source: "analisis", target: "anotacion", verb: "permite" },
+        { source: "anotacion", target: "anotacion_est", verb: "incluye" },
+        { source: "anotacion", target: "anotacion_func", verb: "incluye" },
+        { source: "alineamiento", target: "puntuacion", verb: "evalúa con" },
+        { source: "puntuacion", target: "pam", verb: "usa" },
+        { source: "puntuacion", target: "blosum", verb: "usa" },
+        { source: "anotacion_est", target: "genes", verb: "mapea" },
+        { source: "analisis", target: "visualizacion", verb: "requiere" },
+        { source: "visualizacion", target: "navegadores", verb: "usa" },
+        { source: "visualizacion", target: "pipeline", verb: "integra en" }
+      ]
+    };
+
+    const svg = d3.select('#networkDiagram').append('svg').attr('width', '100%').attr('height', '100%');
+    const g = svg.append('g');
+
+    const zoom = d3.zoom().scaleExtent([0.3, 5]).on('zoom', (event) => {
+      g.attr('transform', event.transform);
+      updatePanelPosition();
+    });
+    svg.call(zoom);
+
+    svg.append('defs').append('marker')
+      .attr('id', 'arrow-end')
+      .attr('viewBox', '0 -5 10 10')
+      .attr('refX', 32).attr('refY', 0)
+      .attr('markerWidth', 7).attr('markerHeight', 7)
+      .attr('orient', 'auto')
+      .append('path').attr('d', 'M0,-5L10,0L0,5').attr('fill', '#00BCD4');
+
+    // Calcular posiciones ordenadas (Espiral Muy Expandida)
+    const centerX = window.innerWidth / 2;
+    const centerY = window.innerHeight / 2;
+    const spacing = 230; // Mayor separación para claridad visual
+
+    data.nodes.forEach((d, i) => {
+      // Ángulo de oro para distribución uniforme en espiral
+      const angle = i * (Math.PI * (3 - Math.sqrt(5)));
+      const radius = Math.sqrt(i + 1) * spacing;
+      d.targetX = centerX + Math.cos(angle) * radius;
+      d.targetY = centerY + Math.sin(angle) * radius;
+
+      // Node 1 siempre al centro exacto
+      if (i === 0) {
+        d.targetX = centerX;
+        d.targetY = centerY;
+      }
+    });
+
+    // --- REFINAMIENTO ESTRATÉGICO DE POSICIONAMIENTO ---
+    // Función para agrupar en V o Cluster
+    const clusterNodes = (rootId, childrenIds, offsetX = 140, offsetY = 140) => {
+      const root = data.nodes.find(n => n.id === rootId);
+      if (!root) return;
+      childrenIds.forEach((id, idx) => {
+        const child = data.nodes.find(n => n.id === id);
+        if (child) {
+          // Distribución en V (izquierda/derecha)
+          const side = idx % 2 === 0 ? -1 : 1;
+          child.targetX = root.targetX + (side * offsetX);
+          child.targetY = root.targetY + offsetY;
+        }
+      });
+    };
+
+    // 1. Eucariotas (8), Intrones (10), Exones (11) -> V-Shape
+    clusterNodes('eucariotas', ['intrones', 'exones']);
+
+    // 2. Bases de Datos (3), NCBI (2), GenBank (4) -> Cluster
+    clusterNodes('bases', ['ncbi', 'genbank'], 130, -130);
+
+    // 3. Alineamiento (17), BLAST (20), Clustal Omega (21) -> Cluster
+    clusterNodes('alineamiento', ['blast', 'clustal'], 150, 150);
+
+    // 4. Puntuación (25), PAM (26), BLOSUM (27) -> Cluster
+    clusterNodes('puntuacion', ['pam', 'blosum'], 140, 140);
+
+    const simulation = d3.forceSimulation(data.nodes)
+      .force('link', d3.forceLink(data.links).id(d => d.id).distance(d => {
+        // Enlaces más cortos para clusters estratégicos
+        const clusters = ['intrones', 'exones', 'ncbi', 'genbank', 'blast', 'clustal', 'pam', 'blosum'];
+        return clusters.includes(d.target.id) ? 140 : 250;
+      }))
+      .force('charge', d3.forceManyBody().strength(-2000))
+      .force('x', d3.forceX(d => d.targetX).strength(0.6))
+      .force('y', d3.forceY(d => d.targetY).strength(0.6))
+      .force('center', d3.forceCenter(centerX, centerY));
+
+
+    const link = g.append('g').selectAll('line')
+      .data(data.links).enter().append('line').attr('class', 'link')
+      .attr('marker-end', 'url(#arrow-end)');
+
+    const linkLabels = g.append('g').selectAll('text')
+      .data(data.links).enter().append('text').attr('class', 'link-label').text(d => d.verb);
+
+    const node = g.append('g').selectAll('g')
+      .data(data.nodes).enter().append('g').attr('class', 'node')
+      .call(d3.drag().on('start', dragStarted).on('drag', dragged).on('end', dragEnded));
+
+    node.append('circle').attr('r', 45).attr('fill', d => d.color)
+      .on('click', (e, d) => goToNode(d))
+      .on('contextmenu', (e, d) => { e.preventDefault(); goToNode(d); });
+
+    // Etiquetas integradas dentro de los círculos (Nombre arriba, Concepto abajo)
+    const labels = node.append('text');
+
+    labels.append('tspan')
+      .attr('class', 'node-name')
+      .attr('x', 0)
+      .attr('dy', '-0.5em')
+      .text(d => d.name);
+
+    labels.append('tspan')
+      .attr('class', 'node-concept')
+      .attr('x', 0)
+      .attr('dy', '1.5em')
+      .text(d => {
+        const limit = 22;
+        return d.concept.length > limit ? d.concept.substring(0, limit - 3) + "..." : d.concept;
+      });
+
+
+    let activeNodeNode = null;
+
+    function goToNode(d) {
+      activeNodeNode = d;
+      const t = d3.zoomIdentity.translate(window.innerWidth / 2 - d.x, window.innerHeight / 2 - d.y).scale(1.2);
+      svg.transition().duration(800).call(zoom.transform, t);
+
+      g.selectAll('.node').classed('active-step', n => n.id === d.id);
+      g.selectAll('.link').classed('blink-arrow', l => l.source.id === d.id);
+
+      showInfo(d);
+    }
+
+    function showInfo(d) {
+      const panel = document.getElementById('infoPanel');
+      document.getElementById('infoTitle').textContent = d.name;
+      document.getElementById('infoContent').textContent = d.concept;
+      panel.classList.add('active');
+      updatePanelPosition();
+    }
+
+    function closeInfo() {
+      activeNodeNode = null;
+      document.getElementById('infoPanel').classList.remove('active');
+      g.selectAll('.node').classed('active-step', false);
+      g.selectAll('.link').classed('blink-arrow', false);
+    }
+
+    function updatePanelPosition() {
+      if (!activeNodeNode) return;
+      const panel = document.getElementById('infoPanel');
+      const transform = d3.zoomTransform(svg.node());
+      const x = transform.applyX(activeNodeNode.x);
+      const y = transform.applyY(activeNodeNode.y);
+
+      // Centrar respecto al nodo y elevarlo para no tapar verbos
+      panel.style.left = (x - 100) + 'px'; // 200px / 2 = 100
+      panel.style.top = (y - 170) + 'px'; // Elevado significativamente
+    }
+
+    const searchInput = document.getElementById('searchInput');
+    const searchResults = document.getElementById('searchResults');
+
+    searchInput.addEventListener('input', e => {
+      const q = e.target.value.toLowerCase();
+      searchResults.innerHTML = '';
+      if (!q) { searchResults.classList.remove('active'); return; }
+
+      const filtered = data.nodes.filter(n => n.name.toLowerCase().includes(q) || n.concept.toLowerCase().includes(q));
+      if (filtered.length) {
+        searchResults.classList.add('active');
+        filtered.forEach(n => {
+          const item = document.createElement('div');
+          item.className = 'result-item';
+          item.textContent = n.name;
+          item.onclick = () => { goToNode(n); searchResults.classList.remove('active'); searchInput.value = ''; };
+          searchResults.appendChild(item);
+        });
+      } else { searchResults.classList.remove('active'); }
+    });
+
+    svg.on('click', closeInfo);
+
+    function dragStarted(event, d) { if (!event.active) simulation.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; }
+    function dragged(event, d) { d.fx = event.x; d.fy = event.y; }
+    function dragEnded(event, d) { if (!event.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; }
+
+    simulation.on('tick', () => {
+      link.attr('x1', d => d.source.x).attr('y1', d => d.source.y).attr('x2', d => d.target.x).attr('y2', d => d.target.y);
+      linkLabels.attr('transform', d => `translate(${(d.source.x + d.target.x) / 2},${(d.source.y + d.target.y) / 2})`);
+      node.attr('transform', d => `translate(${d.x},${d.y})`);
+    });
+  </script>
+</body>
+
+</html>
